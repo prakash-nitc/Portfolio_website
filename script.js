@@ -24,12 +24,11 @@
 
   // ─── Typing strings ─────────────────────────────────
   const typingStrings = [
-    'Full Stack Developer',
-    'Java & Spring Boot Engineer',
-    'AI / ML Explorer',
+    'Software Engineer',
     'M.Tech CS @ NIT Calicut',
-    'Systems Programmer',
-    'Building scalable solutions'
+    'Python & Machine Learning',
+    'Researching Vision-Language Models',
+    '2 years at TCS'
   ];
 
   // ═══════════════════════════════════════════════════
@@ -117,40 +116,94 @@
     const curtainTop = $('#curtain-top');
     const curtainBot = $('#curtain-bottom');
 
-    const FINAL = 'PRAKASH KUMAR SARANGI';
-    const GLYPHS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ▓░▒■□@#$%';
+    const FINAL  = 'PRAKASH KUMAR SARANGI';
+    const GLYPHS = 'ABCDEFGHJKLMNPQRSTUVWXYZ0123456789#$%&*+<>/';
 
-    function scramble(pct) {
-      const revealed = Math.floor((pct / 100) * FINAL.length);
-      return [...FINAL].map((ch, i) => {
-        if (ch === ' ') return ' ';
-        if (i < revealed) return ch;
-        return (Math.random() < 0.55) ? ch : GLYPHS[Math.floor(Math.random() * GLYPHS.length)];
-      }).join('');
+    // Timing (ms) — time-based, so every letter gets the same scramble
+    // length and the same gap to the next, across all three names.
+    const NAME_START  = 700;  // matches the .pre-name rise delay in CSS
+    const STAGGER     = 70;   // between consecutive letters
+    const WORD_GAP    = 140;  // extra beat between words
+    const SCRAMBLE    = 520;  // how long each letter decodes before locking
+    const IDLE_SWAP   = 160;  // glyph swap interval while a letter waits
+    const ACTIVE_SWAP = 60;   // glyph swap interval while a letter decodes
+
+    const randGlyph = () => GLYPHS[Math.floor(Math.random() * GLYPHS.length)];
+
+    // Per-letter tint recreating the white → lavender → teal gradient
+    const STOPS = [[0, [255, 255, 255]], [0.45, [212, 216, 240]], [1, [0, 229, 255]]];
+    function tint(f) {
+      const k = f <= STOPS[1][0] ? 0 : 1;
+      const [p0, c0] = STOPS[k];
+      const [p1, c1] = STOPS[k + 1];
+      const t = (f - p0) / (p1 - p0);
+      return `rgb(${c0.map((v, j) => Math.round(v + (c1[j] - v) * t)).join(',')})`;
     }
 
-    let progress = 0;
+    // One span per letter: the real letter reserves its width (no layout
+    // jitter), the scramble glyph is overlaid via ::after.
+    const letters = [];
+    nameEl.textContent = '';
+    FINAL.split(' ').forEach((word, w) => {
+      if (w > 0) nameEl.append(' ');
+      const wordEl = document.createElement('span');
+      wordEl.className = 'pre-word';
+      [...word].forEach(ch => {
+        const el = document.createElement('span');
+        el.className = 'pre-ch';
+        el.textContent = ch;
+        el.dataset.g = randGlyph();
+        wordEl.appendChild(el);
+        letters.push({ el, word: w, nextSwap: 0, locked: false });
+      });
+      nameEl.appendChild(wordEl);
+    });
 
-    function tick() {
-      // Variable speed: fast start → dramatic slow finish
-      const spd = progress < 30 ? 1.9 : progress < 65 ? 1.2 : progress < 88 ? 0.6 : 0.2;
-      progress = Math.min(100, progress + spd * (0.7 + Math.random() * 0.6));
+    letters.forEach((l, i) => {
+      l.activeAt = NAME_START + i * STAGGER + l.word * WORD_GAP;
+      l.lockAt   = l.activeAt + SCRAMBLE;
+      l.el.style.setProperty('--c', tint(i / (letters.length - 1)));
+    });
 
-      const floor = Math.floor(progress);
-      if (counterEl) counterEl.textContent = String(floor).padStart(2, '0');
-      if (fillEl)    fillEl.style.width = progress + '%';
-      if (nameEl)    nameEl.textContent = scramble(progress);
+    const END = letters[letters.length - 1].lockAt;
+    let t0 = null;
 
-      if (progress < 100) {
+    function tick(now) {
+      if (t0 === null) t0 = now;
+      const t = now - t0;
+
+      letters.forEach(l => {
+        if (l.locked) return;
+        if (t >= l.lockAt) {
+          l.locked = true;
+          l.el.classList.remove('is-active');
+          l.el.classList.add('is-locked');
+          return;
+        }
+        const active = t >= l.activeAt;
+        l.el.classList.toggle('is-active', active);
+        if (now >= l.nextSwap) {
+          l.el.dataset.g = randGlyph();
+          // Jittered interval so letters don't all swap in lockstep
+          l.nextSwap = now + (active ? ACTIVE_SWAP : IDLE_SWAP) * (0.6 + Math.random() * 0.8);
+        }
+      });
+
+      // Counter eases out and lands on 100 exactly as the last letter locks
+      const x   = Math.min(1, t / END);
+      const pct = (1 - (1 - x) * (1 - x)) * 100;
+      if (counterEl) counterEl.textContent = String(Math.floor(pct)).padStart(2, '0');
+      if (fillEl)    fillEl.style.width = pct + '%';
+
+      if (x < 1) {
         requestAnimationFrame(tick);
       } else {
-        if (nameEl) nameEl.textContent = FINAL;
-        setTimeout(() => revealSite(preUI, curtainTop, curtainBot), 550);
+        // Hold long enough for the last letter's lock glow to settle
+        setTimeout(() => revealSite(preUI, curtainTop, curtainBot), 650);
       }
     }
 
-    // Brief pause before starting (let CSS animations settle)
-    setTimeout(() => requestAnimationFrame(tick), 420);
+    requestAnimationFrame(tick);
   }
 
   runPreloader();
@@ -174,6 +227,7 @@
     startTyping();
     initScrollReveal();
     initCardGlow();
+    initChartTooltip();
     initContactForm();
     initCursor();
     stopConstellation();
@@ -382,6 +436,42 @@
   });
 
   // ═══════════════════════════════════════════════════
+  // RESEARCH CHART TOOLTIP — hover/focus on any dot
+  // ═══════════════════════════════════════════════════
+  function initChartTooltip() {
+    const chart = $('#research-chart');
+    if (!chart) return;
+
+    const tip = document.createElement('div');
+    tip.className = 'chart-tip';
+    tip.setAttribute('role', 'tooltip');
+    chart.appendChild(tip);
+
+    function show(mark) {
+      const value = document.createElement('strong');
+      value.textContent = mark.dataset.value;
+      tip.replaceChildren(value, document.createTextNode(mark.dataset.label));
+
+      // Centre over the dot, clamped so the tooltip never leaves the chart
+      const c = chart.getBoundingClientRect();
+      const m = mark.getBoundingClientRect();
+      const half = tip.offsetWidth / 2;
+      const x = Math.min(Math.max(m.left + m.width / 2 - c.left, half), c.width - half);
+      tip.style.left = x + 'px';
+      tip.style.top  = (m.top - c.top) + 'px';
+      tip.classList.add('visible');
+    }
+    const hide = () => tip.classList.remove('visible');
+
+    chart.querySelectorAll('.dot-mark').forEach(mark => {
+      mark.addEventListener('pointerenter', () => show(mark));
+      mark.addEventListener('focus', () => show(mark));
+      mark.addEventListener('pointerleave', hide);
+      mark.addEventListener('blur', hide);
+    });
+  }
+
+  // ═══════════════════════════════════════════════════
   // SCROLL REVEAL (IntersectionObserver)
   // ═══════════════════════════════════════════════════
   function initScrollReveal() {
@@ -423,7 +513,7 @@
       const subject = form.querySelector('#cf-subject').value.trim();
       const message = form.querySelector('#cf-message').value.trim();
       const body    = `From: ${name} (${email})\n\n${message}`;
-      window.location.href = `mailto:prakashsarangi0070@gmail.com?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+      window.location.href = `mailto:prakashsarangi007@gmail.com?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
     });
   }
 
